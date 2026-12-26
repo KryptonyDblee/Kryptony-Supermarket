@@ -173,7 +173,9 @@
     try {
       await work();
     } catch (e) {
-      say('Could not save: ' + e.message + '. Check today\'s sales and stock before retrying.');
+      say(e.code === 'PGRST202' || e.code === 'PGRST205' || e.code === '42703' || e.code === 'PGRST204'
+        ? 'The database has not been updated for this version. Run supabase/001_offers_loyalty_sales.sql in the Supabase SQL Editor, then try again.'
+        : 'Could not save: ' + e.message + '. Check today\'s sales and stock before retrying.');
     } finally { busy = false; }
   }
 
@@ -274,6 +276,8 @@
     if (!cart.length) return say('Cart is empty');
     const phone = $('phone').value.trim();
     if (phone && !validPhone(phone)) return say('Check the loyalty phone number, or clear it');
+    if ($('redeem').checked && !phone) return say('Enter the loyalty phone number to use points, or untick Use points');
+    if ($('method').value === 'M-Pesa' && !/^[A-Za-z0-9]{10}$/.test($('mpesa').value.trim())) return say('Enter the 10-character M-Pesa code from the customer\'s message');
     saving(async () => {
       // Prices, stock, VAT and points are all worked out inside the database in one step
       const sale = check(await db.rpc('create_sale_v2', {
@@ -310,6 +314,7 @@
     const form = e.target, f = Object.fromEntries(new FormData(form)); // a disabled qty is left out
     const row = { barcode: f.barcode.trim() || null, name: f.name.trim(), cost: Number(f.cost), price: Number(f.price),
       offer: Number(f.offer) || 0, min_qty: Number(f.min_qty), vat: f.vat };
+    if (row.offer && row.offer >= row.price) return say('The offer price must be lower than the selling price, or leave it empty');
     saving(async () => {
       if (row.barcode && products.some(p => p.id !== editing && p.barcode === row.barcode)) return say('That barcode is already used');
       const table = db.from('products');

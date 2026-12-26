@@ -17,6 +17,9 @@ alter table public.sales
   add column if not exists points_earned integer not null default 0,
   add column if not exists points_balance integer not null default 0;
 
+-- Stops one M-Pesa payment being used for two sales, even if two tills submit it together
+create unique index if not exists sales_mpesa_code_unique on public.sales (mpesa_code) where mpesa_code <> '';
+
 create table if not exists public.customers (
   phone text primary key check (phone ~ '^0[17][0-9]{8}$'),
   points integer not null default 0 check (points >= 0)
@@ -61,6 +64,10 @@ begin
   if jsonb_typeof(cart) <> 'array' or jsonb_array_length(cart) = 0 then raise exception 'Cart is empty'; end if;
   if v_phone <> '' and v_phone !~ '^0[17][0-9]{8}$' then raise exception 'Invalid loyalty phone number'; end if;
   if pay_method <> 'M-Pesa' then v_code := ''; end if;
+  if pay_method = 'M-Pesa' and v_code !~ '^[A-Z0-9]{10}$' then raise exception 'Enter the 10-character M-Pesa code'; end if;
+  if v_code <> '' and exists (select 1 from public.sales where mpesa_code = v_code) then
+    raise exception 'That M-Pesa code was already used on another sale';
+  end if;
 
   select exists (
     select 1 from information_schema.columns
